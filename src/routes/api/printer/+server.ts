@@ -23,6 +23,11 @@ export async function POST({ request }) {
       if (body.stockId) releaseHeld(Number(body.stockId));
       return json({ ok: true });
     }
+    if (body.action === 'autoprint') {
+      if (body.kind !== 'item' && body.kind !== 'box') return json({ error: 'Unknown label type.' }, { status: 400 });
+      setSetting(`auto_print_${body.kind}`, body.on ? '1' : '0');
+      return json({ ok: true });
+    }
     if (body.action === 'pause') {
       setSetting('auto_print_paused', body.paused ? '1' : '0');
       return json({ ok: true });

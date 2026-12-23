@@ -1,7 +1,7 @@
 import { fail } from '@sveltejs/kit';
 import { boxById, createItem, getBox, getItem, getLocation, locationById } from '$lib/server/records';
 import { savePhoto } from '$lib/server/photos';
-import { autoPrint } from '$lib/server/labels';
+import { autoPrint, printRecord } from '$lib/server/labels';
 import { aiConfigured } from '$lib/server/ai';
 import { parseDetails } from '$lib/server/forms';
 import { queuePriceLookup } from '$lib/server/pricing';
@@ -50,7 +50,11 @@ export const actions = {
     }, photos, locals.user!.id);
     // Branded items get an MSRP looked up in the background; saving never waits on it.
     const pricing = f.get('lookup_price') === 'off' ? false : queuePriceLookup(item.id, { onlyIfBranded: true });
-    const job = f.get('print') === 'off' ? null : autoPrint('item', item.id, url.origin, locals.user!.id);
+    // The switch on the form is the person's choice for this item; without it, the household setting decides.
+    const choice = f.get('print');
+    const job = choice === 'off' ? null
+      : choice === 'on' ? printRecord('item', item.id, url.origin, { delayMs: 3500, userId: locals.user!.id })
+      : autoPrint('item', item.id, url.origin, locals.user!.id);
     return { created: { number: item.number, name: item.name }, job: job && 'jobId' in job ? { id: job.jobId, held: job.held } : null, pricing };
   }
 };

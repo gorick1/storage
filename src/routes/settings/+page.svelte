@@ -50,6 +50,31 @@
     }
   }
 
+  // Auto-print switches save the moment they change.
+  let autoItem = $state(data.autoPrint?.item ?? true);
+  let autoBox = $state(data.autoPrint?.box ?? true);
+  async function setAuto(kind: 'item' | 'box', on: boolean) {
+    try {
+      await api('/api/printer', { action: 'autoprint', kind, on });
+      toast(on ? `New ${kind} labels print automatically` : `New ${kind} labels won’t print automatically`, { icon: 'printer' });
+    } catch (e) {
+      toast((e as Error).message, { tone: 'error', icon: 'warning' });
+      if (kind === 'item') autoItem = !on; else autoBox = !on;
+    }
+  }
+
+  // Live printer check, so a dead label run shows up before the first box is packed.
+  type Status = { online: boolean; ready: boolean; problems: string[]; error?: string };
+  let printer = $state<Status | null>(null);
+  let checking = $state(false);
+  async function checkPrinter() {
+    checking = true;
+    try { printer = await api<Status>('/api/printer'); } catch (e) { printer = { online: false, ready: false, problems: [], error: (e as Error).message }; }
+    finally { checking = false; }
+  }
+  onMount(() => { if (data.printerHost) checkPrinter(); });
+  const printerText = $derived(!printer ? 'Checking…' : printer.ready ? 'Ready' : printer.online ? printer.problems.join(', ') : (printer.error ?? 'Offline'));
+
   const example = $derived(qrUrl(qrBase || data.origin, 'item', 46655));
   const fmt = (t: number | null) => (t ? new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Never');
 </script>
@@ -89,11 +114,26 @@
         <button class="row action">Save</button>
       </div>
     </form>
+    {#if data.printerHost}
+      <div class="group" style="margin-top:12px">
+        <button class="row" type="button" onclick={checkPrinter} disabled={checking}>
+          <span class="grow">Printer status</span>
+          <span class="detail" style:color={printer && !printer.ready ? 'var(--red)' : printer?.ready ? 'var(--green)' : undefined}>{checking ? 'Checking…' : printerText}</span>
+        </button>
+      </div>
+    {/if}
     <p class="group-foot">Print a configuration label to find the IP: hold Feed and Cancel together for 2 seconds. Reserve that address in your router so it never changes.</p>
     <div class="btn-row">
       <button class="btn gray" disabled={!data.printerHost || testing} onclick={() => printerAction('test')}><Icon name="printer" size={18} /> Test print</button>
       <button class="btn gray" disabled={!data.printerHost || testing} onclick={() => printerAction('calibrate')}><Icon name="ruler" size={18} /> Calibrate</button>
     </div>
+
+    <h3 class="group-label">Print automatically</h3>
+    <div class="group">
+      <label class="row"><span class="grow">New items</span><input type="checkbox" class="switch" bind:checked={autoItem} onchange={() => setAuto('item', autoItem)} /></label>
+      <label class="row"><span class="grow">New boxes</span><input type="checkbox" class="switch" bind:checked={autoBox} onchange={() => setAuto('box', autoBox)} /></label>
+    </div>
+    <p class="group-foot">When off, saving doesn’t print a label. You can still print one any time from the item or box, or several at once from Labels.</p>
 
     <h3 class="group-label">Photo suggestions (AI)</h3>
     <form method="POST" action="?/ai" use:enhance={saved}>

@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { adjustQuantity, boxById, checkIn, checkOut, itemById, moveItem } from '$lib/server/records';
-import { autoPrint } from '$lib/server/labels';
+import { printRecord } from '$lib/server/labels';
 
 /** Small, undoable actions from the item page and the scanner. */
 export async function POST({ params, request, locals, url }) {
@@ -29,8 +29,9 @@ export async function POST({ params, request, locals, url }) {
       adjustQuantity(id, Math.trunc(Number(body.delta) || 0), uid);
       return json({ ok: true, item: itemById(id) });
     case 'reprint': {
-      const r = autoPrint('item', id, url.origin, uid);
-      return json(r ?? { error: 'Auto-print is off for item labels.' });
+      // A reprint is asked for by hand, so it prints whether or not new labels auto-print.
+      const r = printRecord('item', id, url.origin, { userId: uid, delayMs: 2500 });
+      return json(r, { status: 'error' in r ? 400 : 200 });
     }
   }
   return json({ error: 'Unknown action.' }, { status: 400 });

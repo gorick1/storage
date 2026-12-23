@@ -37,11 +37,13 @@
   let saved = $state(false);
 
   // Whole-box capture
-  type Draft = { keep: boolean; name: string; brand: string; model: string; category: string; quantity: number; description: string };
+  type Draft = { keep: boolean; name: string; brand: string; model: string; category: string; quantity: number; description: string; tags?: string[]; keywords?: string[] };
   let boxPhoto = $state<PreparedPhoto | null>(null);
   let drafts = $state<Draft[]>([]);
   let boxAi = $state<'idle' | 'thinking' | 'done' | 'error'>('idle');
   let boxCamera: HTMLInputElement;
+  let boxLibrary: HTMLInputElement;
+  let distinct = $state(1);
 
   // Duplicate check while typing
   type Similar = { id: number; number: number; name: string; box_name: string | null; location_name: string | null; cover: string | null };
@@ -64,9 +66,14 @@
     const f = input.files?.[0];
     input.value = '';
     if (!f) return;
-    boxPhoto = await preparePhoto(f);
+    await findMany(await preparePhoto(f));
+  }
+
+  async function findMany(p: PreparedPhoto) {
+    boxPhoto = p;
     boxAi = 'thinking';
     drafts = [];
+    error = '';
     try {
       const r = await api<{ items: Omit<Draft, 'keep'>[] }>('/api/ai/identify-many', { image: await blobToBase64(boxPhoto.full), mediaType: 'image/jpeg' });
       drafts = r.items.map((i) => ({ ...i, keep: true }));
@@ -92,6 +99,7 @@
     try {
       const r = await api<{ created: { number: number; name: string }[] }>('/api/items/batch', fd);
       toast(`Added ${r.created.length} items${dest.box ? ` to ${dest.box.name}` : ''}${printLabel ? '. Printing labels…' : ''}`, { icon: 'check' });
+      reset();
       boxPhoto = null;
       drafts = [];
       boxAi = 'idle';
@@ -103,7 +111,23 @@
       saving = false;
     }
   }
-  let printLabel = $state(true);
+  // Starts from the household auto-print setting; flipping it here changes that setting too.
+  let printLabel = $state(data.autoPrint?.item ?? true);
+  async function rememberPrint() {
+    try {
+      await api('/api/printer', { action: 'autoprint', kind: 'item', on: printLabel });
+      toast(printLabel ? 'Labels will print for new items' : 'Auto-print off. Labels won’t print for new items', { icon: 'printer' });
+    } catch {}
+  }
+
+  /** The one-item photo turned out to hold several things: list them all from the same photo. */
+  function splitPhoto() {
+    const p = photos[0];
+    if (!p) return;
+    mode = 'box';
+    reset();
+    findMany(p);
+  }
   let picking = $state(false);
   let ai = $state<'idle' | 'thinking' | 'done' | 'error'>('idle');
   let aiNote = $state('');
@@ -122,6 +146,7 @@
     ai = 'idle';
     aiNote = '';
     error = '';
+    distinct = 1;
     if (!keepDest) dest = {};
   }
 
@@ -179,7 +204,7 @@
     ai = 'thinking';
     aiNote = '';
     try {
-      const s = await api<{ name: string; description: string; tags: string[]; keywords: string[]; quantity: number; confident: boolean; brand: string; model: string; category: string; condition: string }>('/api/ai/identify', { image: await blobToBase64(p.full), mediaType: 'image/jpeg' });
+      const s = await api<{ name: string; description: string; tags: string[]; keywords: string[]; quantity: number; distinct_items?: number; confident: boolean; brand: string; model: string; category: string; condition: string }>('/api/ai/identify', { image: await blobToBase64(p.full), mediaType: 'image/jpeg' });
       // Never overwrite what the person already typed.
       if (!name) name = s.name;
       if (!description) description = s.description;
@@ -192,6 +217,7 @@
       if (brand || model) showDetails = true;
       if (s.quantity > 1) { quantity = s.quantity; track = true; }
       ai = 'done';
+      distinct = Math.max(1, s.distinct_items ?? 1);
       aiNote = s.confident ? 'Filled in from your photo. Check it over.' : 'Not sure about this one. Check the name.';
     } catch (e) {
       ai = 'error';
@@ -275,7 +301,7 @@
 
   <div class="segmented mode" role="group" aria-label="Add mode">
     <button type="button" aria-pressed={mode === 'one'} onclick={() => (mode = 'one')}>One item</button>
-    <button type="button" aria-pressed={mode === 'box'} onclick={() => (mode = 'box')}>Whole box</button>
+    <button type="button" aria-pressed={mode === 'box'} onclick={() => (mode = 'box')}>Several items</button>
   </div>
 
   {#if mode === 'box'}
@@ -283,18 +309,22 @@
       {#if !boxPhoto}
         <button type="button" class="shutter big" onclick={() => boxCamera.click()} disabled={!data.aiReady}>
           <Icon name="camera" size={34} stroke={1.8} />
-          <span>Photograph the open box</span>
-          <small>{data.aiReady ? 'The AI lists everything inside. You pick what to keep.' : 'Needs your Anthropic API key in Settings.'}</small>
+          <span>Photograph several items</span>
+          <small>{data.aiReady ? 'Lay them out or open the box. The AI lists each one, and you pick what to keep.' : 'Needs your Anthropic API key in Settings.'}</small>
         </button>
+        {#if data.aiReady}<button type="button" class="btn plain library" onclick={() => boxLibrary.click()}><Icon name="plus" size={18} stroke={2.2} /> Choose a photo you already took</button>{/if}
       {:else}
-        <div class="boxshot"><img src={boxPhoto.url} alt="Box contents" /><button type="button" class="btn small gray retake" onclick={() => boxCamera.click()}>Retake</button></div>
+        <div class="boxshot"><img src={boxPhoto.url} alt="Items in the photo" /><button type="button" class="btn small gray retake" onclick={() => boxCamera.click()}>Retake</button></div>
       {/if}
       <input bind:this={boxCamera} type="file" accept="image/*" capture="environment" class="sr-only" onchange={onBoxPhoto} />
+      <input bind:this={boxLibrary} type="file" accept="image/*" class="sr-only" onchange={onBoxPhoto} />
 
       {#if boxAi === 'thinking'}
         <div class="ai thinking"><Icon name="sparkles" size={18} stroke={2} /><span>Finding everything in the photo…</span></div>
       {:else if boxAi === 'error'}
-        <div class="ai err"><Icon name="sparkles" size={18} stroke={2} /><span>{aiNote}</span></div>
+        <div class="ai err"><Icon name="sparkles" size={18} stroke={2} /><span>{aiNote}</span>{#if boxPhoto}<button type="button" class="btn small gray" onclick={() => findMany(boxPhoto!)}>Retry</button>{/if}</div>
+      {:else if boxAi === 'done' && !drafts.length}
+        <div class="ai err"><Icon name="sparkles" size={18} stroke={2} /><span>No items found in that photo. Try a closer, brighter shot.</span></div>
       {:else if drafts.length}
         <h3 class="group-label">{drafts.filter((d) => d.keep).length} of {drafts.length} selected</h3>
         <div class="group">
@@ -305,18 +335,20 @@
                 <input class="left dname-in" bind:value={drafts[i].name} aria-label="Item name" />
                 <span class="sub">{[d.brand, d.category].filter(Boolean).join(' · ') || ' '}</span>
               </span>
+              <button type="button" class="icon-btn" aria-label="Fewer" disabled={d.quantity <= 1} onclick={() => (drafts[i].quantity = Math.max(1, d.quantity - 1))}><Icon name="minus" size={14} stroke={2.6} /></button>
               <span class="dq num">×{d.quantity}</span>
+              <button type="button" class="icon-btn" aria-label="More" onclick={() => (drafts[i].quantity = d.quantity + 1)}><Icon name="plus" size={14} stroke={2.6} /></button>
             </div>
           {/each}
         </div>
         <div class="group" style="margin-top:16px">
-          <label class="row"><span class="grow">Print a label for each</span><input type="checkbox" class="switch" bind:checked={printLabel} /></label>
+          <label class="row"><span class="grow">Print a label for each</span><input type="checkbox" class="switch" bind:checked={printLabel} onchange={rememberPrint} /></label>
           <label class="row"><span class="grow">Look up prices online</span><input type="checkbox" class="switch" bind:checked={lookupPrice} /></label>
         </div>
         <div class="savebar">
           <button type="button" class="btn block morph" class:done={saved} disabled={saving || !drafts.some((d) => d.keep)} onclick={saveBox}>
             {#if saving}<span class="spinner"></span>{:else}<Icon name="check" size={20} stroke={2.4} />{/if}
-            {saving ? 'Adding…' : `Add ${drafts.filter((d) => d.keep).length} items`}
+            {saving ? 'Adding…' : `Add ${drafts.filter((d) => d.keep).length} ${drafts.filter((d) => d.keep).length === 1 ? 'item' : 'items'}`}
           </button>
         </div>
       {/if}
@@ -343,6 +375,14 @@
         <Icon name="sparkles" size={18} stroke={2} />
         <span>{ai === 'thinking' ? 'Looking at your photo…' : aiNote}</span>
         {#if ai === 'error' && photos[0]}<button type="button" class="btn small gray" onclick={() => identify(photos[0])}>Retry</button>{/if}
+      </div>
+    {/if}
+
+    {#if ai === 'done' && distinct > 1}
+      <div class="split">
+        <Icon name="copy" size={18} />
+        <span class="grow">This photo shows about {distinct} different items.</span>
+        <button type="button" class="btn small" onclick={splitPhoto}>Add each one</button>
       </div>
     {/if}
 
@@ -377,7 +417,7 @@
           <button type="button" class="icon-btn" aria-label="More" onclick={() => quantity++}><Icon name="plus" size={16} stroke={2.6} /></button>
         </div>
       {/if}
-      <label class="row"><span class="grow">Print label when saved</span><input type="checkbox" class="switch" bind:checked={printLabel} /></label>
+      <label class="row"><span class="grow">Print label when saved</span><input type="checkbox" class="switch" bind:checked={printLabel} onchange={rememberPrint} /></label>
       {#if data.aiReady}<label class="row"><span class="grow">Look up price online<span class="sub" style="display:block">Branded items only</span></span><input type="checkbox" class="switch" bind:checked={lookupPrice} /></label>{/if}
     </div>
 
@@ -432,7 +472,10 @@
   .draft .check.on { background: var(--tint); border-color: var(--tint); }
   .draft.off .grow { opacity: 0.45; }
   .dname-in { display: block; width: 100%; font-weight: 600; }
-  .dq { color: var(--label-2); }
+  .dq { color: var(--label-2); min-width: 30px; text-align: center; }
+  .library { align-self: center; }
+  .split { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 12px 10px 14px; border-radius: 16px; font-size: 15px; background: color-mix(in srgb, var(--c-purple) 12%, var(--bg-2)); }
+  .split :global(svg) { color: var(--c-purple); flex: none; }
   .dupe { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 12px; padding: 10px 12px 10px 14px; border-radius: 16px; font-size: 15px; background: color-mix(in srgb, var(--tint) 10%, var(--bg-2)); }
   .dupe :global(svg) { color: var(--tint); flex: none; margin-top: 2px; }
   .dupe .x { border: 0; background: transparent; color: var(--label-3); cursor: pointer; padding: 2px; }

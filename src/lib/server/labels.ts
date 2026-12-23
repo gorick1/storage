@@ -159,7 +159,13 @@ export function printRecord(kind: Kind, id: number, origin: string, opts: { temp
   return { jobId, held: !!loaded && loaded !== stock.id, stock: stock.name };
 }
 
+/** Household-wide switch for printing a label the moment an item or box is created. On unless turned off. */
+export function autoPrintEnabled(kind: Kind) {
+  return getSetting(`auto_print_${kind}`, '1') !== '0';
+}
+
 export function autoPrint(kind: Kind, id: number, origin: string, userId: number | null) {
+  if (!autoPrintEnabled(kind)) return null;
   const t = defaultTemplate(kind);
   if (!t || !t.auto_print) return null;
   return printRecord(kind, id, origin, { templateId: t.id, delayMs: 3500, userId });

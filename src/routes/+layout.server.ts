@@ -1,5 +1,6 @@
 import { db, getSetting } from '$lib/server/db';
 import { aiConfigured } from '$lib/server/ai';
+import { autoPrintEnabled } from '$lib/server/labels';
 
 export const load = ({ locals }) => {
   const user = locals.user;
@@ -9,6 +10,7 @@ export const load = ({ locals }) => {
     user: { id: user.id, name: user.name, role: user.role },
     held,
     aiReady: aiConfigured(),
-    printPaused: getSetting('auto_print_paused') === '1'
+    printPaused: getSetting('auto_print_paused') === '1',
+    autoPrint: { item: autoPrintEnabled('item'), box: autoPrintEnabled('box') }
   };
 };

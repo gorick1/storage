@@ -4,7 +4,8 @@ A household storage catalog. Every item and box gets a Zebra label, every box ha
 
 - **Places → Boxes → Items.** Items can also sit loose in a place.
 - **Photo-first capture.** Take a photo; Claude suggests the name, description, tags and search keywords.
-- **Labels print themselves.** Saving a new item or box queues its label on your Zebra (raw ZPL over the network), with a few seconds to cancel.
+- **Labels print themselves.** Saving a new item or box queues its label on your Zebra (raw ZPL over the network), with a few seconds to cancel. Turn this off for items or boxes in **Settings → Print automatically** (the switch on the Add screen changes the same setting).
+- **Several items from one photo.** If a photo shows more than one thing, the app offers to add each one, or use **Several items** to photograph a box or a table of things and keep the ones you want.
 - **Label designer.** Drag-and-drop templates for items, boxes and places, on any label size. Each label stock remembers its size, resolution, print method (direct thermal or ribbon) and darkness.
 - **Two codes per label.** A QR code any phone camera opens (`HTTPS://GTOR.CC/I16`), and a Code 128 barcode (`I000042`) that a USB/Bluetooth scanner sends straight into the app.
 - **Passkey sign-in** for each household member, with recovery codes and invite links.

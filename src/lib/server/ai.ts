@@ -13,6 +13,7 @@ const Suggestion = z.object({
   tags: z.array(z.string()).describe('2-5 lowercase category tags, e.g. "tools", "camping", "christmas"'),
   keywords: z.array(z.string()).describe('Extra search words and synonyms people might type, e.g. "driver", "power drill"'),
   quantity: z.number().int().describe('How many identical units are visible; 1 if a single item'),
+  distinct_items: z.number().int().describe('How many clearly different kinds of item are in the photo, counting identical copies once; 1 if it is one item or a set of identical ones'),
   confident: z.boolean().describe('false if the photo is too blurry or ambiguous to identify the item')
 });
 export type Suggestion = z.infer<typeof Suggestion>;
@@ -39,7 +40,7 @@ export async function identify(imageBase64: string, mediaType: 'image/jpeg' | 'i
       system:
         'You catalog household storage. From one photo of an item, write the record a person would want when searching for it later. ' +
         'Prefer concrete names with brand and model when visible on the item; never invent a brand or model number you cannot see. ' +
-        'Keep the description factual and short. If several different items are in frame, describe the most prominent one.',
+        'Keep the description factual and short. If several different items are in frame, describe the most prominent one and count them in distinct_items.',
       messages: [
         {
           role: 'user',
@@ -66,7 +67,9 @@ const BoxContents = z.object({
     model: z.string().describe('Model if legible; empty string otherwise'),
     category: z.string().describe('Broad household category in Title Case'),
     quantity: z.number().int().describe('How many identical units are visible'),
-    description: z.string().describe('One short factual sentence')
+    description: z.string().describe('One short factual sentence'),
+    tags: z.array(z.string()).describe('1-4 lowercase category tags, e.g. "office", "fall decor"'),
+    keywords: z.array(z.string()).describe('A few extra search words or synonyms')
   })).describe('Every distinct item visible, largest or most valuable first. Group identical units into one entry with a quantity.')
 });
 export type BoxContents = z.infer<typeof BoxContents>;
@@ -82,9 +85,9 @@ export async function identifyMany(imageBase64: string, mediaType: 'image/jpeg' 
       output_config: { effort: 'low', format: zodOutputFormat(BoxContents) },
       fallbacks: 'default',
       system:
-        'You catalog household storage. The photo shows the open contents of one storage box or shelf. List each distinct item so a person can find it later. ' +
+        'You catalog household storage. The photo shows several items: the open contents of a box, a shelf, or things laid out together. List each distinct item so a person can find it later. ' +
         'Never invent brands or model numbers you cannot read. Skip packing material, the box itself, and anything unidentifiable. At most 30 items.',
-      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mediaType, data: imageBase64 } }, { type: 'text', text: 'List the items in this box.' }] }]
+      messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: mediaType, data: imageBase64 } }, { type: 'text', text: 'List the items in this photo.' }] }]
     },
     { headers: { 'anthropic-beta': 'server-side-fallback-2026-07-01' } }
   );
