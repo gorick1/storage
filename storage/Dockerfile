@@ -4,7 +4,10 @@ ARG BUILD_VERSION=0.3.3
 FROM node:24-alpine AS build
 ARG BUILD_VERSION
 RUN apk add --no-cache git
-RUN git clone --depth 1 --branch "v${BUILD_VERSION}" https://github.com/gorick1/storage.git /src
+# Prefer the release tag; if it isn't on GitHub, build the commit this release was made from.
+ARG BUILD_COMMIT=a799d0d7c59075ce176da0e9949d5b0143810017
+RUN git clone --depth 1 --branch "v${BUILD_VERSION}" https://github.com/gorick1/storage.git /src \
+ || (git clone https://github.com/gorick1/storage.git /src && git -C /src checkout "${BUILD_COMMIT}")
 WORKDIR /src
 RUN npm ci && npm run build && npm prune --omit=dev
 
